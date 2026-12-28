@@ -1,0 +1,23 @@
+c++ -std=c++17 -O3 -Wall Core/Anatomy.cpp Core/Damage.cpp Core/irag_api.cpp Core/Items.cpp Core/MeshBuilder.cpp Core/Simulation.cpp Core/SoftTissue.cpp Core/World.cpp tests/sim_test.cpp -o build/sim_test
+./build/sim_test
+bodies 21, nodes 1572, tets 4640, mass 75.0 kg, tissue volume 43.5 L
+ok   total mass conserved
+ok   hanging is stable (max node speed 0.00 m/s, head y 1.63)
+ok   joints hold (max gap 1.4 mm)
+ok   tissue volume preserved (98.5 %)
+ok   no damage at rest
+ok   collapses under gravity (head y 0.10)
+ok   stays above the floor (min 0.008)
+ok   a limp collapse breaks nothing
+ok   settles (0.00 m/s), asleep=1
+ok   handgun shot stable (femur peak 0.13 m/s, integrity 0.00)
+ok   gunshot impairs the struck segment
+ok   ball transfers momentum (chest peak 1.27 m/s)
+ok   explosion stable (pelvis peak 0.48 m/s, gap 2.3 mm)
+ok   fractured body stable (speed 0.68, gap 5.6 mm)
+bench substeps= 6 broadphase=1 sleeping=0 : 3.823 ms/step (pairs 28+0)
+bench substeps= 8 broadphase=1 sleeping=0 : 5.559 ms/step (pairs 30+0)
+bench substeps=10 broadphase=1 sleeping=0 : 6.193 ms/step (pairs 33+0)
+bench substeps= 8 broadphase=0 sleeping=0 : 6.344 ms/step (pairs 169+1572)
+bench substeps= 8 broadphase=1 sleeping=1 : 0.096 ms/step (pairs 0+0)
+0 failure(s)
