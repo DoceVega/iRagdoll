@@ -5,7 +5,7 @@
 #pragma once
 #include <memory>
 #include <vector>
-#include "Math.h"
+#include "Vec.h"
 namespace irag {
 
 struct Body {

@@ -2,7 +2,7 @@
 #pragma once
 #include <string>
 #include <vector>
-#include "Math.h"
+#include "Vec.h"
 namespace irag {
 struct Event {
   enum Type { Shot, BulletHit, Fracture, Ligament, Explosion, Pickup, Throw } type;
