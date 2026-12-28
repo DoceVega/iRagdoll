@@ -20,8 +20,9 @@ void irag_use(IRag*);
 void irag_grab(IRag*);
 void irag_select(IRag*, int slot);
 void irag_reset(IRag*);
-void irag_drop(IRag*); /* release the harness */
-void irag_toggle_xray(IRag*);
+void irag_toggle_motor(IRag*);
+void irag_cycle_view(IRag*); /* skin, muscle, skeleton */
+int irag_motor_on(const IRag*);
 IRagFrame irag_frame(IRag*, float aspect);
 int irag_slot(const IRag*);
 int irag_holding(const IRag*);

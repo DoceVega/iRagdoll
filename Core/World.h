@@ -8,18 +8,22 @@
 #include "Vec.h"
 namespace irag {
 
+struct Capsule { Vec3 a, b; float r = .05f; };   // body frame; a==b is a sphere
+
 struct Body {
   Vec3 x, xPrev, v, w;              // COM, linear and angular velocity (world)
   Quat q, qPrev;
   float invMass = 0;
   Mat3 I, invI;                     // inertia tensor, body frame
-  Vec3 a, b;                        // capsule segment, body frame (a==b: sphere)
-  float radius = .05f;              // hard core used for external contacts
-  float fleshRadius = .05f;         // used for self-collision
+  Capsule shape[6];                 // compound collision geometry
+  int shapes = 0;
+  float fleshPad = 0;               // extra radius for self-collision
   float friction = .6f, restitution = .1f;
   int group = 0;                    // one island per group
   bool enabled = true, collides = true;
   float loadImpulse = 0;            // leaky integral of contact impulse (N*s)
+  float floorImpulse = 0;           // ground reaction impulse during the last step
+  void addShape(Vec3 a, Vec3 b, float r) { if (shapes < 6) shape[shapes++] = {a, b, r}; }
 
   Vec3 toWorld(Vec3 local) const { return x + q.rotate(local); }
   Vec3 toLocal(Vec3 world) const { return q.invRotate(world - x); }
@@ -59,12 +63,13 @@ class World;
 struct ConstraintSet {
   int group = 0;
   virtual ~ConstraintSet() = default;
+  virtual void prepare(World&, float) {}       // once per step
   virtual void solve(World&, float h) = 0;
   virtual void velocity(World&, float) {}
 };
 
 struct Group {
-  bool asleep = false;
+  bool asleep = false, canSleep = true;
   float quiet = 0;
 };
 

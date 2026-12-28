@@ -30,8 +30,10 @@ RayHit raycastBodies(const World& w, Vec3 o, Vec3 d, float maxT) {
   for (int i = 0; i < (int)w.bodies.size(); i++) {
     const Body& b = w.bodies[i];
     if (!b.enabled) continue;
-    float t = rayCapsule(o, d, b.toWorld(b.a), b.toWorld(b.b), b.radius, maxT);
-    if (t >= 0 && t < h.t) { h.t = t; h.body = i; h.point = o + d * t; }
+    for (int k = 0; k < b.shapes; k++) {
+      float t = rayCapsule(o, d, b.toWorld(b.shape[k].a), b.toWorld(b.shape[k].b), b.shape[k].r, maxT);
+      if (t >= 0 && t < h.t) { h.t = t; h.body = i; h.point = o + d * t; }
+    }
   }
   return h;
 }
@@ -55,8 +57,8 @@ void Handgun::use(Simulation& s) {
     Npc& n = *npcp;
     World& w = s.world;
     float entry = 1e9f, exit = -1;
-    for (auto& t : n.tissue->surface) {
-      float x = rayTriangle(o, d, w.particles[t.a].x, w.particles[t.b].x, w.particles[t.c].x);
+    for (auto& t : n.tissue->faces) {
+      float x = rayTriangle(o, d, w.particles[t.v[0]].x, w.particles[t.v[1]].x, w.particles[t.v[2]].x);
       if (x > 0) { entry = std::min(entry, x); exit = std::max(exit, x); }
     }
     if (exit < 0) continue;
@@ -64,6 +66,7 @@ void Handgun::use(Simulation& s) {
     Vec3 in = o + d * entry;
     s.events.emit({Event::BulletHit, n.damage.humanId, -1, speed, in});
     traceEnd = in;
+    n.tissue->puncture(w, in, .022f);
     const float step = .02f;
     bool boneDone[BONE_COUNT] = {false};
     for (float x = entry; x <= exit && speed > 40; x += step) {
@@ -83,7 +86,10 @@ void Handgun::use(Simulation& s) {
         for (int id : {n.human.body[i], n.damage.bones[i].fragment}) {
           if (id < 0 || boneDone[i]) continue;
           Body& b = w.bodies[id];
-          if (len2(closestOnSegment(p, b.toWorld(b.a), b.toWorld(b.b)) - p) > n.human.boneRadius[i] * n.human.boneRadius[i]) continue;
+          bool hit = false;
+          for (int k = 0; k < b.shapes; k++)
+            hit |= len2(closestOnSegment(p, b.toWorld(b.shape[k].a), b.toWorld(b.shape[k].b)) - p) < n.human.boneRadius[i] * n.human.boneRadius[i];
+          if (!hit) continue;
           boneDone[i] = true;
           float after = speed * .55f;
           float joules = .5f * kMass * (speed * speed - after * after);
@@ -100,10 +106,12 @@ void Handgun::use(Simulation& s) {
       pt.v += d * std::min(dp * .5f * pt.invMass, 6.f);
       w.bodies[pt.body].applyImpulse(d * (dp * .5f), p - w.bodies[pt.body].x);
       if (bone >= 0) n.damage.muscleTrauma(bone, .012f);
-      n.tissue->damageSphere(w, p, .045f, .25f);
-      pt.damage = 1;
+      // Permanent cavity along the path plus a wider stretch injury.
+      n.tissue->damageSphere(w, p, .028f, 1.4f);
+      n.tissue->damageSphere(w, p, .06f, .25f);
     }
     if (speed <= 40) break;   // round stopped inside the body
+    n.tissue->puncture(w, o + d * exit, .025f);
   }
   s.player.look(0, .018f);
 }
@@ -114,7 +122,7 @@ Throwable::Throwable(Simulation& s, const char* l, float mass, float radius, flo
   Body b;
   float I = .4f * mass * radius * radius;
   b.setMass(mass, Mat3::diag(I));
-  b.radius = b.fleshRadius = radius;
+  b.addShape({}, {}, radius);
   b.friction = .5f;
   b.restitution = .35f;
   b.group = group;
@@ -125,7 +133,7 @@ Throwable::Throwable(Simulation& s, const char* l, float mass, float radius, flo
 void Throwable::use(Simulation& s) {
   if (loose) return;
   Body& b = s.world.bodies[body];
-  b.x = b.xPrev = s.player.eye() + s.player.forward() * (.3f + b.radius) - s.player.up() * .12f;
+  b.x = b.xPrev = s.player.eye() + s.player.forward() * (.3f + b.shape[0].r) - s.player.up() * .12f;
   b.v = s.player.forward() * speed + Vec3(0, 1.2f, 0);
   b.w = s.player.right() * -6;
   b.enabled = true;

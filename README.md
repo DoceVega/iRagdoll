@@ -1,6 +1,6 @@
-# iRagdoll 0.1
+# iRagdoll 0.2
 
-First-person human physics test room for iPhone. One simulated human, no AI.
+First-person human physics test room for iPhone. One physically balancing human, no AI.
 
 ## Install (Windows, no Mac needed)
 1. GitHub → **Actions** → latest **iOS** run → download **iRagdoll-unsigned-ipa**, unzip.
@@ -14,51 +14,46 @@ Physics only, any OS with a C++17 compiler: `make test`.
 
 ## Controls (landscape)
 Left half: move. Right half: look. **USE** fire / throw. **GRAB** drag the body or pick up the ball (tap again to release).
-**GUN / BALL / FRAG** switch item. **DROP** releases the harness. **RESET** restores the body. **BONES** shows the skeleton.
+**GUN / BALL / FRAG** switch item. **MOTOR** turns the body's motor system off (passive ragdoll) or on again. **LAYERS** cycles skin / muscle / skeleton. **RESET** restores the body.
 
 ## Layout
 | Path | Module |
 |---|---|
-| `Core/World` | XPBD solver, collision, friction, sleeping. No knowledge of anatomy |
-| `Core/Anatomy` | Skeleton, anthropometry, joint limits, muscle tone, harness |
-| `Core/SoftTissue` | Tetrahedral flesh, skin membrane, bone anchors |
-| `Core/Damage` | Loads, fracture, ligament, muscle and tissue damage |
-| `Core/Items` | Item interface, handgun, throwables, inventory, grab |
-| `Core/Player`, `Core/Events` | Controller, event queue |
-| `Core/MeshBuilder` | State to triangles (no graphics API) |
-| `Core/irag_api` | C interface used by the app |
+| `Core/World` | XPBD solver, collision, friction, sleeping |
+| `Core/Anatomy` | Skeleton, anthropometry, joint limits, joint servos |
+| `Core/Muscles` | Muscle groups, joint torque capacity, activation |
+| `Core/Motor` | Standing and balance control |
+| `Core/Tissue`, `Core/BodyMesher`, `Core/Materials.h` | FEM muscle and fat, skin, anchors, tearing |
+| `Core/Damage` | Fracture, ligament, muscle and tissue damage |
+| `Core/Items`, `Core/Player`, `Core/Events` | Items, controller, events |
+| `Core/MeshBuilder`, `Core/irag_api` | Render triangles, C interface |
 | `App/` | Swift, Metal, touch input |
 
-Multiple humans: `Simulation::spawnNpc`. New item: subclass `Item`. New constraint: subclass `ConstraintSet`.
-
-## Physics
-- **Integration:** XPBD, semi-implicit prediction, fixed 60 Hz step split into 6–10 substeps (adaptive), one Gauss-Seidel pass each (Müller et al. 2020; Macklin et al. 2019). Implicit gyroscopic term.
-- **Skeleton:** 19 rigid bones, full 3×3 inertia tensors, segment mass and radii of gyration from de Leva 1996 (75 kg male). Swing-twist joint limits with elliptical cones; torque-limited muscle tone.
-- **Soft tissue:** ~1,570 nodes, ~4,640 linear tetrahedra, stable Neo-Hookean constraints (Macklin & Müller 2021). Muscle layer E = 60 kPa, fat layer 30 kPa, ν = 0.45, mass-spring skin, viscous damping. Deep nodes anchored two-way to bones. Tissue mass and inertia are subtracted from the bones, so the total stays 75 kg.
-- **Contacts:** capsules and nodes, Coulomb friction, restitution.
-- **Handgun:** 8 g at 360 m/s, drag dv/dx = −kv in tissue, momentum handed to tissue and bone, bone energy can fracture it.
-- **Explosive:** 0.5 kg TNT equivalent, Kinney–Graham impulse against exposed skin area.
-- **Damage:** low-passed contact force against bone tolerances. Humerus, forearm, femur and tibia split into two bodies with a loose joint. Joints forced past range gain laxity. Overstrained tetrahedra soften and keep a dent. All of it reduces muscle drive.
+## What is simulated
+- **Solver:** XPBD, fixed 60 Hz step, 6-8 substeps.
+- **Skeleton:** 19 rigid bones with compound capsule shapes, full inertia tensors, swing-twist limits.
+- **Muscle and fat:** ~6,160 tetrahedra, stable Neo-Hookean (Macklin & Muller 2021), strain stiffening, Kelvin-Voigt damping, a contractile fibre term in muscle, 4-wide SIMD.
+- **Skin:** its own node layer with strain-stiffening and bending springs that rupture.
+- **Motor:** torque-limited joint servos. Limits come from muscle groups, scaled by muscle health. Ankle and hip strategies driven by the capture point xi = com + v / sqrt(g / z). It never positions the body directly.
+- **Damage:** elements soften, die or keep a dent; skin punctures and tears; bones fracture; torn muscle lowers joint torque.
 
 ## Approximations and limits
-- Material values, fracture loads and damage rates are order-of-magnitude figures, tuned for stability. Not a biomechanical or medical model.
-- No organs, blood, individual muscles, tendons or tissue tearing. A wound weakens elements; it does not cut geometry.
-- Hands and feet are single bones. Forearm is one bone. Spine is three segments. No ribs or fingers.
-- Flesh is separate tubes per limb and torso; they do not weld at hips and shoulders and can overlap.
-- Self-collision uses capsules between non-adjacent segments, not skin against skin.
-- Bullet flight is instantaneous (no drop or travel time). No ricochet or fragmentation.
-- Blast has no occlusion, fragments or reflections off walls.
-- Fracture of spine, skull, ribs and pelvis is recorded and impairs, but does not split geometry.
-- Humans would collide with each other bone-to-bone only.
-- No explicit SIMD or multithreading: the solver is single-threaded Gauss-Seidel.
+- A loaded foot is held flat in the fore-aft plane ("planted"), which hides ankle softness of the solver.
+- No stepping and no getting up. Pushes above about 15-20 N*s knock it down.
+- Joint torque comes from servos with muscle-derived limits; the volumetric fibres contribute little to motion.
+- Muscles are volumetric regions, not separate bellies or tendons. No organs or blood.
+- Feet are separate flesh tubes tied to the shins by springs.
+- Self-collision is skin against bone capsules, not skin against skin.
+- Instantaneous bullet. Blast has no occlusion or fragments.
+- Material and fracture values are order-of-magnitude. Not a biomechanical or medical model.
+- Single-threaded, no GPU compute.
 
 ## Performance
-60 Hz physics and rendering; physics runs on the main thread. `make test` on a 2-core x86 Linux VM (not an iPhone):
+Not measured on an iPhone. `make test` on an x86 Linux VM, body awake:
 
-| Case | ms per step |
+| Substeps | ms per physics step |
 |---|---|
-| 6 / 8 / 10 substeps, body awake | 3.8 / 5.0 / 6.1 |
-| 8 substeps, broadphase off | 5.5 |
-| Body asleep | 0.12 |
+| 6 / 8 / 10 | 3.1 / 4.1 / 5.1 |
+| 8, SIMD off | 8.9 |
 
-Tetrahedral elasticity is the main cost. The app's top-left readout shows real device timing.
+The top-left readout shows fps, thermal state and physics time on the device.

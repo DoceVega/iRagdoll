@@ -18,19 +18,35 @@ Npc& Simulation::spawnNpc(Vec3 at) {
   auto n = std::make_unique<Npc>();
   int firstBody = (int)world.bodies.size();
   n->human = buildSkeleton(world, at);
-  n->tissue = buildSoftTissue(world, n->human);
-  n->damage.attach(n->human, n->tissue, (int)npcs.size());
+  n->tissue = buildSoftBody(world, n->human);
+  n->tissue->muscles = &n->muscles;
+  n->damage.attach(n->human, n->tissue, &n->muscles, (int)npcs.size());
   // Bones that already touch in the rest pose never collide with each other.
   for (int i = firstBody; i < (int)world.bodies.size(); i++)
     for (int j = i + 1; j < (int)world.bodies.size(); j++) {
       const Body &a = world.bodies[i], &b = world.bodies[j];
-      Vec3 c1, c2;
-      closestSegments(a.toWorld(a.a), a.toWorld(a.b), b.toWorld(b.a), b.toWorld(b.b), c1, c2);
-      if (length(c1 - c2) < a.fleshRadius + b.fleshRadius + .025f) world.excludePair(i, j);
+      bool touch = false;
+      for (int x = 0; x < a.shapes; x++)
+        for (int y = 0; y < b.shapes; y++) {
+          Vec3 c1, c2;
+          closestSegments(a.toWorld(a.shape[x].a), a.toWorld(a.shape[x].b), b.toWorld(b.shape[y].a), b.toWorld(b.shape[y].b), c1, c2);
+          touch |= length(c1 - c2) < a.shape[x].r + a.fleshPad + b.shape[y].r + b.fleshPad + .025f;
+        }
+      if (touch) world.excludePair(i, j);
     }
   for (auto& jt : n->human.joints->joints) world.excludePair(jt.parent, jt.child);
   npcs.push_back(std::move(n));
-  return *npcs.back();
+  Npc& p = *npcs.back();
+  p.motor.update(world, p.human, p.tissue->nodes, p.muscles, kStep);
+  return p;
+}
+
+void Simulation::setMotor(bool on) {
+  for (auto& n : npcs) {
+    n->motor.enabled = on;
+    n->motor.state = on ? Motor::Standing : Motor::Off;   // re-enabling after a fall is allowed
+    world.wake(n->human.group);
+  }
 }
 
 // Spherical TNT charge, Kinney & Graham (1985) specific impulse, loaded on
@@ -50,6 +66,7 @@ void Simulation::explode(Vec3 at, float W) {
     int base = n.tissue->nodes[0];
     float boneLoad[BONE_COUNT] = {0};
     for (int id : n.tissue->nodes) {
+      if (id - base >= (int)n.tissue->nodeArea.size()) continue;
       float area = n.tissue->nodeArea[id - base];
       if (area <= 0) continue;
       Particle& p = world.particles[id];
@@ -64,7 +81,8 @@ void Simulation::explode(Vec3 at, float W) {
       p.v += dir * std::min(J * .3f * p.invMass, 8.f);
       int bone = n.damage.boneOfBody(p.body);
       if (bone >= 0) boneLoad[bone] += J;
-      if (R < .9f) n.tissue->damageSphere(world, p.x, .03f, (.9f - R) * .25f);
+      if (R < .9f) n.tissue->damageSphere(world, p.x, .03f, (.9f - R) * .5f);
+      if (R < .5f) n.tissue->puncture(world, p.x, (.5f - R) * .06f);
     }
     for (int i = 0; i < BONE_COUNT; i++)
       if (boneLoad[i] > 0) {
@@ -80,7 +98,7 @@ void Simulation::explode(Vec3 at, float W) {
     if (human) continue;
     Vec3 d = b.x - at;
     float R = std::max(length(d), .05f);
-    b.applyImpulse(d / R * (impulsePerArea(R) * 3.14159f * b.radius * b.radius), {});
+    b.applyImpulse(d / R * (impulsePerArea(R) * 3.14159f * b.shape[0].r * b.shape[0].r), {});
     world.wake(b.group);
   }
   events.emit({Event::Explosion, -1, -1, W, at});
@@ -94,6 +112,9 @@ void Simulation::tick() {
   world.wake(grabConstraint->group);
   player.update(world, kStep);
   auto t0 = std::chrono::steady_clock::now();
+  for (auto& n : npcs)
+    if (!world.groups[n->human.group].asleep)
+      n->motor.update(world, n->human, n->tissue->nodes, n->muscles, kStep);
   world.step(kStep, substeps);
   for (auto& n : npcs) n->damage.update(world, events, kStep);
   for (auto& i : inventory.items) i->update(*this, kStep);
@@ -103,7 +124,7 @@ void Simulation::tick() {
   if (adaptive) {
     if (++qualityHold > 30) {
       if (stepMs > 9 && substeps > 6) { substeps--; qualityHold = 0; }
-      else if (stepMs < 5 && substeps < 10) { substeps++; qualityHold = 0; }
+      else if (stepMs < 5 && substeps < 8) { substeps++; qualityHold = 0; }
     }
   }
 }

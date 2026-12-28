@@ -15,14 +15,16 @@ jobs:
         run: |
           mkdir -p out
           set -o pipefail
-          make test 2>&1 | tee out/tests.txt
+          make test 2>&1 | tee out/tests.txt || { grep -E "FAIL|error" out/tests.txt | head -10 | sed 's/^/::error::/'; exit 1; }
+          grep -E "^(bench|[0-9]+ failure)" out/tests.txt | sed 's/^/::notice::/'
       - name: Generate Xcode project
         run: brew install xcodegen && xcodegen generate
       - name: Build unsigned IPA
         run: |
           set -o pipefail
           xcodebuild -project iRagdoll.xcodeproj -scheme iRagdoll -configuration Release -sdk iphoneos \
-            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build > build/device.log 2>&1 || \
+            { grep -E "error:" build/device.log | head -10 | sed 's/^/::error::/'; exit 1; }
           mkdir -p build/ipa/Payload
           cp -R build/device/Build/Products/Release-iphoneos/iRagdoll.app build/ipa/Payload/
           (cd build/ipa && zip -qr ../../iRagdoll.ipa Payload)

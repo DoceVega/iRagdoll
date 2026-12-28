@@ -6,7 +6,7 @@ using namespace irag;
 struct IRag {
   std::unique_ptr<Simulation> sim = std::make_unique<Simulation>();
   FrameMesh mesh;
-  bool xray = false;
+  int view = 0;
   std::string hud;
   std::vector<std::pair<std::string, float>> log;
 };
@@ -81,20 +81,17 @@ void irag_select(IRag* a, int i) { a->sim->inventory.select(i); }
 void irag_reset(IRag* a) {
   auto next = std::make_unique<Simulation>();
   next->player = a->sim->player;
+  next->substeps = a->sim->substeps;
   next->inventory.current = a->sim->inventory.current;
   a->sim = std::move(next);
   a->log.clear();
 }
-void irag_drop(IRag* a) {
-  for (auto& n : a->sim->npcs) {
-    n->human.tether->active = false;
-    a->sim->world.wake(n->human.group);
-  }
-}
-void irag_toggle_xray(IRag* a) { a->xray = !a->xray; }
+void irag_toggle_motor(IRag* a) { a->sim->setMotor(!a->sim->npcs[0]->motor.enabled); }
+void irag_cycle_view(IRag* a) { a->view = (a->view + 1) % 3; }
+int irag_motor_on(const IRag* a) { return a->sim->npcs[0]->motor.enabled; }
 
 IRagFrame irag_frame(IRag* a, float aspect) {
-  buildFrame(*a->sim, a->mesh, aspect, a->xray);
+  buildFrame(*a->sim, a->mesh, aspect, a->view);
   IRagFrame f;
   f.vertices = &a->mesh.verts[0].px;
   f.vertexCount = (int)a->mesh.verts.size();
@@ -107,9 +104,14 @@ int irag_slot(const IRag* a) { return a->sim->inventory.current; }
 int irag_holding(const IRag* a) { return a->sim->grab.active(); }
 const char* irag_hud(IRag* a) {
   Simulation& s = *a->sim;
-  char line[128];
-  snprintf(line, sizeof line, "physics %.1f ms | %d substeps%s", s.stepMs, s.substeps,
-           s.world.groups[s.npcs[0]->human.group].asleep ? " | asleep" : "");
+  char line[192];
+  const Npc& n = *s.npcs[0];
+  const char* state[] = {"standing", "fallen", "motor off"};
+  float total = n.motor.load[0] + n.motor.load[1];
+  int left = total > 1 ? int(100 * n.motor.load[0] / total + .5f) : 0;
+  snprintf(line, sizeof line, "physics %.1f ms | %d substeps%s\n%s | feet L %d%% R %d%% | %.0f N", s.stepMs, s.substeps,
+           s.world.groups[n.human.group].asleep ? " | asleep" : "", state[n.motor.state], left,
+           total > 1 ? 100 - left : 0, total);
   a->hud = line;
   for (auto& l : a->log) a->hud += "\n" + l.first;
   return a->hud.c_str();

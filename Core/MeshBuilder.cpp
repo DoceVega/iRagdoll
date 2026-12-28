@@ -6,6 +6,30 @@ struct Out {
   void vert(Vec3 p, Vec3 n, Vec3 c) { v.push_back({p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z}); }
   void tri(Vec3 a, Vec3 b, Vec3 c, Vec3 n, Vec3 col) { vert(a, n, col); vert(b, n, col); vert(c, n, col); }
   void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 n, Vec3 col) { tri(a, b, c, n, col); tri(a, c, d, n, col); }
+  // Phong tessellation: each triangle becomes 9, curved by its vertex normals.
+  void phong(const Vec3 p[3], const Vec3 n[3], const Vec3 c[3]) {
+    constexpr int N = 3;
+    Vec3 P[N + 1][N + 1], Nn[N + 1][N + 1], C[N + 1][N + 1];
+    for (int i = 0; i <= N; i++)
+      for (int j = 0; i + j <= N; j++) {
+        float b[3] = {1 - float(i + j) / N, float(i) / N, float(j) / N};
+        Vec3 flat = p[0] * b[0] + p[1] * b[1] + p[2] * b[2], curved, nn, col;
+        for (int k = 0; k < 3; k++) {
+          curved += (flat - n[k] * dot(flat - p[k], n[k])) * b[k];
+          nn += n[k] * b[k];
+          col += c[k] * b[k];
+        }
+        P[i][j] = lerp(flat, curved, .6f);
+        Nn[i][j] = nn;
+        C[i][j] = col;
+      }
+    auto v = [&](int i, int j) { vert(P[i][j], Nn[i][j], C[i][j]); };
+    for (int i = 0; i < N; i++)
+      for (int j = 0; i + j < N; j++) {
+        v(i, j); v(i + 1, j); v(i, j + 1);
+        if (i + j + 1 < N) { v(i + 1, j); v(i + 1, j + 1); v(i, j + 1); }
+      }
+  }
   void box(Vec3 c, Vec3 x, Vec3 y, Vec3 z, Vec3 col) {   // half-extent axes
     Vec3 ax[3] = {x, y, z};
     for (int i = 0; i < 3; i++)
@@ -49,7 +73,7 @@ void cameraMatrix(const Player& p, float aspect, float* m) {
 }
 }  // namespace
 
-void buildFrame(Simulation& s, FrameMesh& m, float aspect, bool xray) {
+void buildFrame(Simulation& s, FrameMesh& m, float aspect, int view) {
   m.verts.clear();
   Out o{m.verts};
   World& w = s.world;
@@ -61,40 +85,54 @@ void buildFrame(Simulation& s, FrameMesh& m, float aspect, bool xray) {
   o.quad({-R, 0, -R}, {-R, 0, R}, {-R, H, R}, {-R, H, -R}, {1, 0, 0}, {.50f, .50f, .51f});
   o.quad({R, 0, -R}, {R, H, -R}, {R, H, R}, {R, 0, R}, {-1, 0, 0}, {.50f, .50f, .51f});
 
-  for (auto& n : s.npcs) {   // harness rope
-    const Tether* t = n->human.tether;
-    if (t->active) o.capsule(w.bodies[t->body].toWorld(t->local), t->anchor, .006f, {.15f, .15f, .15f});
-  }
   const Handgun& gun = static_cast<const Handgun&>(*s.inventory.items[0]);
   if (gun.flash > 0) o.capsule(gun.traceStart, gun.traceEnd, .003f, {1.f, .9f, .5f});
 
   m.shadowStart = (int)m.verts.size();
   for (auto& np : s.npcs) {
     Npc& n = *np;
-    if (xray) {
+    SoftBody& t = *n.tissue;
+    // Bones lie inside the flesh: only drawn when they could actually be seen.
+    if (view == 2 || t.torn > 0 || t.dead > 0) {
       for (int i = 0; i < BONE_COUNT; i++)
         for (int id : {n.human.body[i], n.damage.bones[i].fragment}) {
           if (id < 0) continue;
           const Body& b = w.bodies[id];
-          float hurt = 1 - n.damage.bones[i].integrity;
-          o.capsule(b.toWorld(b.a), b.toWorld(b.b), std::max(n.human.boneRadius[i], .012f),
-                    lerp({.88f, .85f, .76f}, {.75f, .12f, .10f}, hurt));
+          Vec3 col = lerp({.88f, .85f, .76f}, {.75f, .12f, .10f}, 1 - n.damage.bones[i].integrity);
+          for (int k = 0; k < b.shapes; k++) {
+            float r = view == 2 ? b.shape[k].r : std::min(b.shape[k].r, n.human.boneRadius[i] * 1.2f);
+            o.capsule(b.toWorld(b.shape[k].a), b.toWorld(b.shape[k].b), r, col);
+          }
         }
-      continue;
     }
-    SoftTissue& t = *n.tissue;
+    if (view == 2) continue;
     t.updateNormals(w);
-    int base = t.nodes[0];
-    for (auto& tr : t.surface)
-      for (int i : {tr.a, tr.b, tr.c}) {
-        float d = std::min(w.particles[i].damage, 1.f);
-        o.vert(w.particles[i].x, t.normals[i - base], lerp({.76f, .58f, .48f}, {.36f, .07f, .12f}, d));
+    int base = t.base();
+    auto muscleColour = [&](int i) {
+      int mu = t.nodeMuscle[i - base];
+      float a = mu >= 0 ? n.muscles.activation[mu] : 0;
+      return lerp({.52f, .16f, .15f}, {.95f, .30f, .20f}, std::min(a * 2.5f, 1.f));
+    };
+    for (auto& f : t.faces) {
+      if (view == 0 && t.faceIntact(f, w)) {
+        Vec3 p[3], nr[3], c[3];
+        for (int k = 0; k < 3; k++) {
+          const Particle& q = w.particles[f.v[k]];
+          p[k] = q.x;
+          nr[k] = t.normals[f.v[k] - base];
+          // Tissue state shows through skin as bruising.
+          c[k] = lerp({.76f, .58f, .48f}, {.40f, .16f, .22f}, std::min(q.damage, 1.f));
+        }
+        o.phong(p, nr, c);
+      } else if (t.underIntact(f, w)) {
+        for (int k = 0; k < 3; k++) o.vert(w.particles[f.under[k]].x, t.underNormals[f.under[k] - base], muscleColour(f.under[k]));
       }
+    }
   }
   for (size_t i = 1; i < s.inventory.items.size(); i++) {
     int id = static_cast<Throwable&>(*s.inventory.items[i]).body;
     const Body& b = w.bodies[id];
-    if (b.enabled) o.capsule(b.x, b.x, b.radius, i == 1 ? Vec3(.16f, .2f, .28f) : Vec3(.18f, .27f, .14f));
+    if (b.enabled) o.capsule(b.x, b.x, b.shape[0].r, i == 1 ? Vec3(.16f, .2f, .28f) : Vec3(.18f, .27f, .14f));
   }
 
   m.viewStart = (int)m.verts.size();
@@ -111,7 +149,7 @@ void buildFrame(Simulation& s, FrameMesh& m, float aspect, bool xray) {
   } else if (item.available() && !s.grab.active()) {
     const Body& b = w.bodies[static_cast<Throwable&>(item).body];
     Vec3 c = hand + u * .02f;
-    o.capsule(c, c, b.radius * .75f, s.inventory.current == 1 ? Vec3(.16f, .2f, .28f) : Vec3(.18f, .27f, .14f));
+    o.capsule(c, c, b.shape[0].r * .75f, s.inventory.current == 1 ? Vec3(.16f, .2f, .28f) : Vec3(.18f, .27f, .14f));
   }
   cameraMatrix(p, aspect, m.viewProj);
 }

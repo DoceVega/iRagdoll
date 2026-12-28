@@ -4,10 +4,10 @@
 #include "../Core/MeshBuilder.h"
 using namespace irag;
 
-static void render(Simulation& s, bool xray, const std::string& path) {
+static void render(Simulation& s, int view, const std::string& path) {
   const int W = 667, H = 375;
   FrameMesh m;
-  buildFrame(s, m, float(W) / H, xray);
+  buildFrame(s, m, float(W) / H, view);
   std::vector<float> z(W * H, 1e9f);
   std::vector<unsigned char> img(W * H * 3, 0);
   Vec3 L = normalize({.35f, .85f, .45f});
@@ -63,26 +63,11 @@ static void render(Simulation& s, bool xray, const std::string& path) {
 }
 
 int main() {
+  auto run = [](Simulation& s, float t) { for (int i = 0; i < t * 60; i++) s.tick(); };
   Simulation s;
-  auto run = [&](float t) { for (int i = 0; i < t * 60; i++) s.tick(); };
-  run(1); render(s, false, "build/a.ppm"); render(s, true, "build/b.ppm");
-  s.npcs[0]->human.tether->active = false;
-  s.player.pitch = -.55f;
-  run(.6f); render(s, false, "build/c.ppm");
-  run(3); render(s, false, "build/d.ppm");
-  Simulation t;
-  t.player.pos = {0, 0, 1.35f}; t.player.pitch = -.3f;
-  auto go = [&](float sec) { for (int i = 0; i < sec * 60; i++) t.tick(); };
-  go(1);
-  for (float x : {-.02f, .1f, -.1f}) {
-    Vec3 d = normalize(Vec3(x, x < 0 ? .75f : 1.25f, 0) - t.player.eye());
-    t.player.yaw = std::atan2(d.x, -d.z); t.player.pitch = std::asin(d.y);
-    t.inventory.selected().use(t); go(.4f);
-  }
-  t.player.yaw = 0; t.player.pitch = -.35f; go(.2f);
-  render(t, false, "build/a.ppm");
-  t.inventory.select(1); t.player.pitch = -.2f; t.inventory.selected().use(t); go(.25f); render(t, false, "build/b.ppm");
-  for (auto& n : t.npcs) n->human.tether->active = false;
-  t.inventory.select(2); t.player.pitch = -.6f; t.inventory.selected().use(t); go(3.3f); t.player.pitch = -.6f; render(t, false, "build/c.ppm");
-  go(2); render(t, false, "build/d.ppm");
+  s.player.pos = {0, 0, 2.0f}; s.player.pitch = -.33f;
+  run(s, 4);
+  render(s, 0, "build/a.ppm"); render(s, 1, "build/b.ppm"); render(s, 2, "build/c.ppm");
+  s.player.pos = {1.9f, 0, .1f}; s.player.yaw = -1.5708f; s.player.pitch = -.4f;
+  render(s, 0, "build/d.ppm");
 }

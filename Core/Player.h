@@ -27,10 +27,12 @@ struct Player {
     // Do not walk through bones.
     for (const Body& b : w.bodies) {
       if (!b.enabled || !b.collides || b.invMass == 0) continue;
-      Vec3 c = closestOnSegment(Vec3(pos.x, clampf(b.x.y, .1f, eyeHeight), pos.z), b.toWorld(b.a), b.toWorld(b.b));
-      Vec3 o(pos.x - c.x, 0, pos.z - c.z);
-      float m = length(o), need = radius + b.radius;
-      if (m < need && m > 1e-4f && b.mass() > 1) pos += o * ((need - m) / m);
+      for (int k = 0; k < b.shapes; k++) {
+        Vec3 c = closestOnSegment(Vec3(pos.x, clampf(b.x.y, .1f, eyeHeight), pos.z), b.toWorld(b.shape[k].a), b.toWorld(b.shape[k].b));
+        Vec3 o(pos.x - c.x, 0, pos.z - c.z);
+        float m = length(o), need = radius + b.shape[k].r;
+        if (m < need && m > 1e-4f && b.mass() > 1) pos += o * ((need - m) / m);
+      }
     }
     float lim = w.roomHalf - radius;
     pos.x = clampf(pos.x, -lim, lim);

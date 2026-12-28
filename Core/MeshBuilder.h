@@ -12,5 +12,6 @@ struct FrameMesh {
   float viewProj[16];
 };
 
-void buildFrame(Simulation&, FrameMesh&, float aspect, bool xray);
+// view: 0 skin, 1 muscle layer, 2 skeleton.
+void buildFrame(Simulation&, FrameMesh&, float aspect, int view);
 }  // namespace irag

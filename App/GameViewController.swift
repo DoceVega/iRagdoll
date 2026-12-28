@@ -85,6 +85,7 @@ final class GameViewController: UIViewController, MTKViewDelegate {
     private let hud = UILabel()
     private var slots: [UIButton] = []
     private var grabButton: UIButton!
+    private var motorButton: UIButton!
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -146,8 +147,8 @@ final class GameViewController: UIViewController, MTKViewDelegate {
         let use = button("USE", size: CGSize(width: 76, height: 76)) { [unowned self] in irag_use(sim) }
         grabButton = button("GRAB", size: CGSize(width: 60, height: 60)) { [unowned self] in irag_grab(sim) }
         let reset = button("RESET", size: CGSize(width: 62, height: 32)) { [unowned self] in irag_reset(sim) }
-        let drop = button("DROP", size: CGSize(width: 62, height: 32)) { [unowned self] in irag_drop(sim) }
-        let bones = button("BONES", size: CGSize(width: 62, height: 32)) { [unowned self] in irag_toggle_xray(sim) }
+        motorButton = button("MOTOR ON", size: CGSize(width: 90, height: 32)) { [unowned self] in irag_toggle_motor(sim) }
+        let layers = button("LAYERS", size: CGSize(width: 70, height: 32)) { [unowned self] in irag_cycle_view(sim) }
         for (i, name) in ["GUN", "BALL", "FRAG"].enumerated() {
             slots.append(button(name, size: CGSize(width: 56, height: 36)) { [unowned self] in irag_select(sim, Int32(i)) })
         }
@@ -169,10 +170,10 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             bar.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
             reset.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
             reset.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
-            drop.trailingAnchor.constraint(equalTo: reset.leadingAnchor, constant: -8),
-            drop.topAnchor.constraint(equalTo: reset.topAnchor),
-            bones.trailingAnchor.constraint(equalTo: drop.leadingAnchor, constant: -8),
-            bones.topAnchor.constraint(equalTo: reset.topAnchor),
+            motorButton.trailingAnchor.constraint(equalTo: reset.leadingAnchor, constant: -8),
+            motorButton.topAnchor.constraint(equalTo: reset.topAnchor),
+            layers.trailingAnchor.constraint(equalTo: motorButton.leadingAnchor, constant: -8),
+            layers.topAnchor.constraint(equalTo: reset.topAnchor),
         ])
     }
 
@@ -191,7 +192,16 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             fps = Double(frames) / (now - fpsStart)
             frames = 0
             fpsStart = now
-            hud.text = String(format: "%.0f fps | ", fps) + String(cString: irag_hud(sim))
+            let thermal: String
+            switch ProcessInfo.processInfo.thermalState {
+            case .nominal: thermal = "nominal"
+            case .fair: thermal = "fair"
+            case .serious: thermal = "serious"
+            case .critical: thermal = "critical"
+            @unknown default: thermal = "?"
+            }
+            hud.text = String(format: "%.0f fps | heat %@ | ", fps, thermal) + String(cString: irag_hud(sim))
+            motorButton.setTitle(irag_motor_on(sim) != 0 ? "MOTOR ON" : "MOTOR OFF", for: .normal)
             let current = Int(irag_slot(sim))
             for (i, b) in slots.enumerated() {
                 b.backgroundColor = i == current ? UIColor(white: 1, alpha: 0.35) : UIColor(white: 0, alpha: 0.35)

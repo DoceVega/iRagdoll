@@ -2,13 +2,16 @@
 #pragma once
 #include <memory>
 #include "Damage.h"
+#include "Motor.h"
 #include "Items.h"
 #include "Player.h"
 namespace irag {
 
 struct Npc {
   Human human;
-  SoftTissue* tissue = nullptr;
+  SoftBody* tissue = nullptr;
+  MuscleState muscles;
+  Motor motor;
   DamageSystem damage;
 };
 
@@ -28,6 +31,7 @@ struct Simulation {
 
   Simulation();
   Npc& spawnNpc(Vec3 at);
+  void setMotor(bool on);
   // Real frame time in; runs fixed 60 Hz steps.
   void advance(float frameDt);
   void tick();                       // exactly one fixed step
