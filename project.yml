@@ -1,0 +1,37 @@
+name: iRagdoll
+options:
+  bundleIdPrefix: com.docevega
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  iRagdoll:
+    type: application
+    platform: iOS
+    sources: [App, Core]
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: iRagdoll
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationLandscapeLeft]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.docevega.iragdoll
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: App/Bridging.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/Core
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Release:
+          GCC_OPTIMIZATION_LEVEL: "3"
+schemes:
+  iRagdoll:
+    build:
+      targets:
+        iRagdoll: all

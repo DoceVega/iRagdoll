@@ -1,0 +1,53 @@
+name: iOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Physics tests and benchmark
+        run: |
+          mkdir -p out
+          set -o pipefail
+          make test 2>&1 | tee out/tests.txt
+      - name: Generate Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild -project iRagdoll.xcodeproj -scheme iRagdoll -configuration Release -sdk iphoneos \
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build 2>&1 | tee out/xcodebuild.txt | tail -40
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/iRagdoll.app build/ipa/Payload/
+          (cd build/ipa && zip -qr ../../iRagdoll.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iRagdoll-unsigned-ipa
+          path: iRagdoll.ipa
+      - name: Launch on the simulator and take a screenshot
+        run: |
+          set -o pipefail
+          xcodebuild -project iRagdoll.xcodeproj -scheme iRagdoll -configuration Release -sdk iphonesimulator \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -20
+          ID=$(xcrun simctl create shot "iPhone SE (3rd generation)" || xcrun simctl create shot "iPhone 16")
+          xcrun simctl boot "$ID"
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" build/sim/Build/Products/Release-iphonesimulator/iRagdoll.app
+          xcrun simctl launch "$ID" com.docevega.iragdoll
+          sleep 20
+          xcrun simctl io "$ID" screenshot out/simulator.png
+      - name: Publish logs (temporary)
+        if: always()
+        run: |
+          ls iRagdoll.ipa && ls -l iRagdoll.ipa > out/ipa.txt || true
+          grep -E "error:|warning: .*(Core|App)/|BUILD" out/xcodebuild.txt > out/build-summary.txt || true
+          rm -f out/xcodebuild.txt
+          cd out && git init -q && git checkout -qb ci-output && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "CI output for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output
