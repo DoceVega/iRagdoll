@@ -111,6 +111,41 @@ int main() {
     State r = measure(s);
     CHECK(r.finite && r.maxGap < .05f && r.maxSpeed < 3, "fractured body stable (speed %.2f, gap %.1f mm)", r.maxSpeed, r.maxGap * 1000);
   }
+  {
+    // Sustained abuse: shots, throws, blasts and dragging for one simulated minute.
+    Simulation s;
+    Npc& n = *s.npcs[0];
+    unsigned seed = 7;
+    auto rnd = [&] { seed = seed * 1103515245u + 12345u; return (seed >> 16 & 0x7fff) / 32767.f - .5f; };
+    bool finite = true;
+    float worstGap = 0, grabMoved = 0;
+    for (int k = 0; k < 60; k++) {
+      Vec3 c = s.world.bodies[n.human.body[PELVIS]].x;
+      s.player.pos = {clampf(c.x + rnd(), -3, 3), 0, clampf(c.z + 1.4f, -3.5f, 3.5f)};
+      aim(s, c + Vec3(rnd() * .3f, rnd() * .5f, 0));
+      if (k % 10 == 9) {                       // drag the body upward
+        Vec3 t = c - s.player.eye();
+        s.grab.body = n.human.body[PELVIS]; s.grab.local = {}; s.grab.distance = length(t);
+        s.player.pitch += .5f;
+      } else {
+        s.grab.release();
+        for (auto& i : s.inventory.items) i->pickUp(s);
+        s.inventory.select(k % 3);
+        s.inventory.selected().use(s);
+      }
+      if (k == 20) n.human.tether->active = false;
+      for (int i = 0; i < 60; i++) s.tick();
+      if (k % 10 == 9) grabMoved = std::max(grabMoved, length(s.world.bodies[n.human.body[PELVIS]].x - c));
+      State r = measure(s);
+      finite &= r.finite;
+      worstGap = std::max(worstGap, r.maxGap);
+    }
+    for (auto& b : s.world.bodies) finite &= std::isfinite(b.x.x + b.q.w) && std::fabs(b.x.x) < 6 && b.x.y > -.5f && b.x.y < 6;
+    State r = measure(s);
+    CHECK(finite, "60 s of abuse stays finite and in the room (%d fractures, %.1f substeps)", r.fractures, float(s.substeps));
+    CHECK(worstGap < .08f, "joints hold under abuse (worst sampled gap %.1f mm)", worstGap * 1000);
+    CHECK(grabMoved > .15f, "grab drags the body (%.2f m)", grabMoved);
+  }
   // Benchmarks: active body on the floor.
   auto bench = [](int sub, bool broad, bool sleep) {
     Simulation s; s.adaptive = false; s.substeps = sub;

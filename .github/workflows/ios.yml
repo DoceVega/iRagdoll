@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: macos-15
@@ -22,7 +22,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project iRagdoll.xcodeproj -scheme iRagdoll -configuration Release -sdk iphoneos \
-            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build 2>&1 | tee out/xcodebuild.txt | tail -40
+            -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40
           mkdir -p build/ipa/Payload
           cp -R build/device/Build/Products/Release-iphoneos/iRagdoll.app build/ipa/Payload/
           (cd build/ipa && zip -qr ../../iRagdoll.ipa Payload)
@@ -42,12 +42,8 @@ jobs:
           xcrun simctl launch "$ID" com.docevega.iragdoll
           sleep 20
           xcrun simctl io "$ID" screenshot out/simulator.png
-      - name: Publish logs (temporary)
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: |
-          ls iRagdoll.ipa && ls -l iRagdoll.ipa > out/ipa.txt || true
-          grep -E "error:|warning: .*(Core|App)/|BUILD" out/xcodebuild.txt > out/build-summary.txt || true
-          rm -f out/xcodebuild.txt
-          cd out && git init -q && git checkout -qb ci-output && git add -A
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "CI output for $GITHUB_SHA"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-output
+        with:
+          name: test-results-and-screenshot
+          path: out/
